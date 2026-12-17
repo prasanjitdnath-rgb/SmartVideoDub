@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="ink">#0F1626</color>
+    <color name="original_track">#8C9EFF</color>
+    <color name="dub_track">#3DDCB6</color>
+</resources>

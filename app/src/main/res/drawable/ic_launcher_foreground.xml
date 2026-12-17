@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Two tracks, one playhead: original audio (top, periwinkle) and dub (bottom, mint) locked to the same timeline. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <group>
+        <!-- original track -->
+        <path android:strokeColor="#8C9EFF" android:strokeWidth="5" android:strokeLineCap="round" android:pathData="M34,36 L34,46" />
+        <path android:strokeColor="#8C9EFF" android:strokeWidth="5" android:strokeLineCap="round" android:pathData="M44,31 L44,51" />
+        <path android:strokeColor="#8C9EFF" android:strokeWidth="5" android:strokeLineCap="round" android:pathData="M54,27 L54,55" />
+        <path android:strokeColor="#8C9EFF" android:strokeWidth="5" android:strokeLineCap="round" android:pathData="M64,34 L64,48" />
+        <path android:strokeColor="#8C9EFF" android:strokeWidth="5" android:strokeLineCap="round" android:pathData="M74,32 L74,52" />
+        <!-- dub track -->
+        <path android:strokeColor="#3DDCB6" android:strokeWidth="5" android:strokeLineCap="round" android:pathData="M34,62 L34,74" />
+        <path android:strokeColor="#3DDCB6" android:strokeWidth="5" android:strokeLineCap="round" android:pathData="M44,57 L44,79" />
+        <path android:strokeColor="#3DDCB6" android:strokeWidth="5" android:strokeLineCap="round" android:pathData="M54,60 L54,76" />
+        <path android:strokeColor="#3DDCB6" android:strokeWidth="5" android:strokeLineCap="round" android:pathData="M64,56 L64,80" />
+        <path android:strokeColor="#3DDCB6" android:strokeWidth="5" android:strokeLineCap="round" android:pathData="M74,64 L74,72" />
+        <!-- shared playhead -->
+        <path android:strokeColor="#FFFFFF" android:strokeWidth="2" android:strokeLineCap="round" android:pathData="M49,22 L49,84" />
+    </group>
+</vector>
