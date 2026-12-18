@@ -41,11 +41,11 @@ import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
 import com.smartvideodub.app.DubViewModel
+import com.smartvideodub.app.Screen
 import com.smartvideodub.app.UiState
 import com.smartvideodub.app.data.AppSettings
 import com.smartvideodub.app.data.AsrEngine
 import com.smartvideodub.app.data.TranslateEngine
-import com.smartvideodub.app.data.VoiceEngine
 
 private const val GROQ = "https://api.groq.com/openai/v1"
 private const val GEMINI_OPENAI = "https://generativelanguage.googleapis.com/v1beta/openai"
@@ -80,18 +80,23 @@ fun SettingsScreen(ui: UiState, vm: DubViewModel) {
                     style = MaterialTheme.typography.bodySmall, color = muted
                 )
             }
-            Panel {
-                Text("Speak: dubbing voice", style = MaterialTheme.typography.titleMedium)
-                Spacer(Modifier.height(4.dp))
-                VoiceEngine.values().forEach { e ->
-                    Choice(e.label, e.online, s.voice == e) { vm.editSettings { it.copy(voice = e) }; vm.loadVoices() }
+            Panel(onClick = { vm.go(Screen.VOICE) }) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f).padding(end = 8.dp)) {
+                        Text("Voice settings", style = MaterialTheme.typography.titleMedium)
+                        Text(
+                            "Engine, male or female voice, emotions and a live voice test.",
+                            style = MaterialTheme.typography.bodySmall, color = muted
+                        )
+                    }
+                    OnlineTag(s.voice.online)
                 }
             }
 
             Panel {
                 Text("Online AI endpoint", style = MaterialTheme.typography.titleMedium)
                 Text(
-                    "Used by Whisper, the AI translator and OpenAI-compatible voices. Pick a preset, then paste your key.",
+                    "Used by Whisper, the AI translator and OpenAI-compatible voices (voice options are in Voice settings). Pick a preset, then paste your key.",
                     style = MaterialTheme.typography.bodySmall, color = muted
                 )
                 Spacer(Modifier.height(10.dp))
@@ -111,27 +116,11 @@ fun SettingsScreen(ui: UiState, vm: DubViewModel) {
                 Field("API key", s.apiKey, secret = true) { v -> vm.editSettings { it.copy(apiKey = v.trim()) } }
                 Field("Whisper model", s.whisperModel, hint = "Not available on the Gemini preset. Use Groq or OpenAI for speech recognition.") { v -> vm.editSettings { it.copy(whisperModel = v.trim()) } }
                 Field("Chat model for translation", s.chatModel) { v -> vm.editSettings { it.copy(chatModel = v.trim()) } }
-                Field("Voice model (OpenAI-compatible)", s.openAiTtsModel) { v -> vm.editSettings { it.copy(openAiTtsModel = v.trim()) } }
-                Field("Voice name (OpenAI-compatible)", s.openAiTtsVoice) { v -> vm.editSettings { it.copy(openAiTtsVoice = v.trim()) } }
                 Row {
                     TextButton({ uri.openUri("https://console.groq.com/keys") }) { Text("Get a free Groq key") }
                 }
             }
 
-            Panel {
-                Text("Gemini voices", style = MaterialTheme.typography.titleMedium)
-                Text(
-                    "Natural multilingual voices on the Gemini free tier. The free tier is rate limited, so long videos take longer.",
-                    style = MaterialTheme.typography.bodySmall, color = muted
-                )
-                Spacer(Modifier.height(10.dp))
-                Field("Gemini API key", s.geminiKey, secret = true) { v -> vm.editSettings { it.copy(geminiKey = v.trim()) } }
-                Field("Voice model", s.geminiTtsModel) { v -> vm.editSettings { it.copy(geminiTtsModel = v.trim()) } }
-                Field("Voice name", s.geminiVoice, hint = "For example Kore, Puck, Charon, Aoede, Fenrir.") { v -> vm.editSettings { it.copy(geminiVoice = v.trim()) } }
-                Row {
-                    TextButton({ uri.openUri("https://aistudio.google.com/apikey") }) { Text("Get a free Gemini key") }
-                }
-            }
             Text(
                 "Model names change over time. If an online engine reports that a model was not found, replace the name above with a current one from the provider.",
                 style = MaterialTheme.typography.bodySmall, color = muted
@@ -141,7 +130,7 @@ fun SettingsScreen(ui: UiState, vm: DubViewModel) {
 }
 
 @Composable
-private fun Choice(label: String, online: Boolean, selected: Boolean, onClick: () -> Unit) {
+internal fun Choice(label: String, online: Boolean?, selected: Boolean, onClick: () -> Unit) {
     Row(
         Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).clickable(onClick = onClick).padding(vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically
@@ -149,12 +138,12 @@ private fun Choice(label: String, online: Boolean, selected: Boolean, onClick: (
         RadioButton(selected, onClick = null)
         Spacer(Modifier.width(10.dp))
         Text(label, Modifier.weight(1f).padding(end = 8.dp), style = MaterialTheme.typography.bodyMedium)
-        OnlineTag(online)
+        if (online != null) OnlineTag(online)
     }
 }
 
 @Composable
-private fun Field(label: String, value: String, secret: Boolean = false, hint: String? = null, onChange: (String) -> Unit) {
+internal fun Field(label: String, value: String, secret: Boolean = false, hint: String? = null, onChange: (String) -> Unit) {
     var show by remember { mutableStateOf(false) }
     OutlinedTextField(
         value, onChange, Modifier.fillMaxWidth().padding(bottom = 8.dp), label = { Text(label) }, singleLine = true,

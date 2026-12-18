@@ -46,7 +46,6 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
@@ -58,16 +57,12 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.viewinterop.AndroidView
-import androidx.media3.common.MediaItem
-import androidx.media3.exoplayer.ExoPlayer
-import androidx.media3.ui.PlayerView
 import com.smartvideodub.app.DubViewModel
 import com.smartvideodub.app.Screen
 import com.smartvideodub.app.UiState
+import com.smartvideodub.app.data.Emotion
 import com.smartvideodub.app.data.Fit
 import com.smartvideodub.app.data.LANGUAGES
 import com.smartvideodub.app.data.Language
@@ -79,13 +74,16 @@ import java.util.Locale
 
 @Composable
 fun EditorScreen(ui: UiState, vm: DubViewModel) {
-    val ctx = LocalContext.current
-    val exo = remember { ExoPlayer.Builder(ctx).build() }
-    DisposableEffect(exo) { onDispose { exo.release() } }
-    LaunchedEffect(ui.videoUri) { ui.videoUri?.let { exo.setMediaItem(MediaItem.fromUri(it)); exo.prepare() } }
+    val player = rememberInPagePlayer(ui.videoUri, ui.videoName, autoPlay = false)
     var pos by remember { mutableLongStateOf(0L) }
     var playing by remember { mutableStateOf(false) }
-    LaunchedEffect(exo) { while (true) { pos = exo.currentPosition; playing = exo.isPlaying; delay(60) } }
+    LaunchedEffect(player) {
+        while (true) {
+            pos = player?.position() ?: 0L
+            playing = player?.isPlaying == true
+            delay(60)
+        }
+    }
     var zoom by remember { mutableFloatStateOf(1f) }
     val s = ui.settings
     val muted = MaterialTheme.colorScheme.onSurfaceVariant
@@ -95,10 +93,7 @@ fun EditorScreen(ui: UiState, vm: DubViewModel) {
         ScreenHeader(ui.videoName, onBack = { vm.back() }) {
             IconButton({ vm.go(Screen.SETTINGS) }) { Icon(Icons.Rounded.Tune, "Settings") }
         }
-        AndroidView(
-            factory = { c -> PlayerView(c).apply { player = exo; setBackgroundColor(android.graphics.Color.BLACK) } },
-            modifier = Modifier.fillMaxWidth().height(210.dp)
-        )
+        PlayerSlot(player, Modifier.fillMaxWidth().height(210.dp))
         LazyColumn(
             Modifier.weight(1f),
             contentPadding = PaddingValues(start = 16.dp, top = 12.dp, end = 16.dp, bottom = 32.dp),
@@ -128,13 +123,17 @@ fun EditorScreen(ui: UiState, vm: DubViewModel) {
                     EngineRow("Hear", s.asr.label, s.asr.online)
                     EngineRow("Translate", s.translate.label, s.translate.online)
                     EngineRow("Speak", s.voice.label, s.voice.online)
+                    ui.speakerInfo?.let {
+                        Text(it, Modifier.padding(top = 4.dp), style = MaterialTheme.typography.bodySmall, color = Pal.Dub)
+                    }
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                        TextButton({ vm.go(Screen.VOICE) }) { Text("Voice settings") }
                         TextButton({ vm.go(Screen.SETTINGS) }) { Text("Change engines") }
                     }
                     PrimaryButton(
                         if (ui.segments.isEmpty()) "Start AI dubbing" else "Dub again from scratch",
                         Icons.Rounded.AutoAwesome, Modifier.fillMaxWidth(), enabled = !ui.busy
-                    ) { exo.pause(); vm.stopPreview(); vm.startDubbing() }
+                    ) { player?.pause(); vm.stopPreview(); vm.startDubbing() }
                 }
             }
 
@@ -156,9 +155,9 @@ fun EditorScreen(ui: UiState, vm: DubViewModel) {
                             IconButton({ zoom = (zoom * 1.5f).coerceAtMost(8f) }) { Icon(Icons.Rounded.ZoomIn, "Zoom in") }
                         }
                         Spacer(Modifier.height(6.dp))
-                        Timeline(ui.waveform, ui.segments, ui.durationMs, pos, playing, ui.selectedId, zoom, onSeek = { exo.seekTo(it) }, onSelect = { id ->
+                        Timeline(ui.waveform, ui.segments, ui.durationMs, pos, playing, ui.selectedId, zoom, onSeek = { player?.seekTo(it) }, onSelect = { id ->
                             vm.select(id)
-                            ui.segments.firstOrNull { it.id == id }?.let { exo.seekTo(it.startMs) }
+                            ui.segments.firstOrNull { it.id == id }?.let { player?.seekTo(it.startMs) }
                         })
                         Spacer(Modifier.height(10.dp))
                         Row(horizontalArrangement = Arrangement.spacedBy(14.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -197,7 +196,7 @@ fun EditorScreen(ui: UiState, vm: DubViewModel) {
                         }
                         Spacer(Modifier.height(14.dp))
                         PrimaryButton("Export dubbed video", Icons.Rounded.Movie, Modifier.fillMaxWidth(), enabled = !ui.busy) {
-                            exo.pause(); vm.stopPreview(); vm.export()
+                            player?.pause(); vm.stopPreview(); vm.export()
                         }
                     }
                 }
@@ -209,11 +208,12 @@ fun EditorScreen(ui: UiState, vm: DubViewModel) {
                     val selected = ui.selectedId == sg.id
                     SegmentCard(
                         index = i + 1, seg = sg, selected = selected, busy = ui.busy,
-                        onSelect = { vm.select(if (selected) null else sg.id); exo.seekTo(sg.startMs) },
+                        onSelect = { vm.select(if (selected) null else sg.id); player?.seekTo(sg.startMs) },
                         onText = { vm.editText(sg.id, it) },
                         onNudge = { a, b -> vm.nudge(sg.id, a, b) },
-                        onPreview = { exo.pause(); vm.previewDub(sg.id) },
+                        onPreview = { player?.pause(); vm.previewDub(sg.id) },
                         onRegen = { vm.regenerate(sg.id) },
+                        onEmotion = { vm.setSegEmotion(sg.id, it) },
                         onDelete = { vm.deleteSegment(sg.id) }
                     )
                 }
@@ -253,7 +253,7 @@ private fun LangPicker(label: String, value: String, options: List<Language>, en
 }
 
 @Composable
-private fun VoicePicker(current: String, ui: UiState, onSelect: (String) -> Unit) {
+internal fun VoicePicker(current: String, ui: UiState, onSelect: (String) -> Unit) {
     var open by remember { mutableStateOf(false) }
     Column {
         Text("Voice", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -308,7 +308,7 @@ private fun FitTag(seg: Segment) {
 private fun SegmentCard(
     index: Int, seg: Segment, selected: Boolean, busy: Boolean,
     onSelect: () -> Unit, onText: (String) -> Unit, onNudge: (Long, Long) -> Unit,
-    onPreview: () -> Unit, onRegen: () -> Unit, onDelete: () -> Unit
+    onPreview: () -> Unit, onRegen: () -> Unit, onEmotion: (Emotion) -> Unit, onDelete: () -> Unit
 ) {
     val shape = RoundedCornerShape(14.dp)
     val muted = MaterialTheme.colorScheme.onSurfaceVariant
@@ -337,16 +337,41 @@ private fun SegmentCard(
             NudgeRow("Start", { onNudge(-100, 0) }, { onNudge(100, 0) })
             NudgeRow("End", { onNudge(0, -100) }, { onNudge(0, 100) })
             Spacer(Modifier.height(10.dp))
+            EmotionPicker(seg.emotion, onEmotion)
+            Spacer(Modifier.height(10.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
                 SecondaryButton("Update voice", Icons.Rounded.Refresh, enabled = !busy, onClick = onRegen)
                 TextButton(onDelete) { Text("Delete", color = Pal.Alert) }
             }
         } else {
             Text(seg.dubText.ifBlank { "No dub text yet" }, style = MaterialTheme.typography.bodyMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            if (seg.emotion != Emotion.NEUTRAL) {
+                Spacer(Modifier.height(6.dp))
+                Tag(seg.emotion.label, Pal.Sky)
+            }
         }
         if (seg.dirty && seg.dubText.isNotBlank()) {
             Spacer(Modifier.height(4.dp))
             Text("Text changed. The voice refreshes on export or with Update voice.", style = MaterialTheme.typography.bodySmall, color = Pal.Warn)
+        }
+    }
+}
+
+@Composable
+private fun EmotionPicker(current: Emotion, onSelect: (Emotion) -> Unit) {
+    var open by remember { mutableStateOf(false) }
+    Box {
+        OutlinedButton(
+            { open = true }, shape = RoundedCornerShape(12.dp),
+            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline), contentPadding = PaddingValues(start = 14.dp, end = 6.dp)
+        ) {
+            Text("Emotion: ${current.label}", maxLines = 1)
+            Icon(Icons.Rounded.ArrowDropDown, null)
+        }
+        DropdownMenu(open, { open = false }) {
+            Emotion.values().filter { !it.isAuto }.forEach { e ->
+                DropdownMenuItem(text = { Text(e.label) }, onClick = { onSelect(e); open = false })
+            }
         }
     }
 }

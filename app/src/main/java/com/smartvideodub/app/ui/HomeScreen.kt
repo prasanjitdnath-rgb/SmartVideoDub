@@ -16,6 +16,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.CloudDownload
+import androidx.compose.material.icons.rounded.RecordVoiceOver
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.VideoLibrary
 import androidx.compose.material3.MaterialTheme
@@ -27,7 +28,7 @@ import androidx.compose.ui.unit.dp
 import com.smartvideodub.app.UiState
 
 @Composable
-fun HomeScreen(ui: UiState, onPick: () -> Unit, onContinue: () -> Unit, onSettings: () -> Unit, onModels: () -> Unit) {
+fun HomeScreen(ui: UiState, onPick: () -> Unit, onContinue: () -> Unit, onSettings: () -> Unit, onModels: () -> Unit, onVoice: () -> Unit) {
     val muted = MaterialTheme.colorScheme.onSurfaceVariant
     Column(
         Modifier.fillMaxSize().statusBarsPadding().verticalScroll(rememberScrollState())
@@ -65,14 +66,15 @@ fun HomeScreen(ui: UiState, onPick: () -> Unit, onContinue: () -> Unit, onSettin
             }
         }
 
-        Panel(onClick = onSettings) {
+        Panel {
             Text("Your pipeline", style = MaterialTheme.typography.titleMedium)
             Spacer(Modifier.height(4.dp))
-            EngineRow("Hear", ui.settings.asr.label, ui.settings.asr.online)
-            EngineRow("Translate", ui.settings.translate.label, ui.settings.translate.online)
-            EngineRow("Speak", ui.settings.voice.label, ui.settings.voice.online)
+            EngineRow("Hear", ui.settings.asr.label, ui.settings.asr.online, onClick = onSettings)
+            EngineRow("Translate", ui.settings.translate.label, ui.settings.translate.online, onClick = onSettings)
+            EngineRow("Speak", ui.settings.voice.label, ui.settings.voice.online, onClick = onVoice)
         }
 
+        SecondaryButton("Voice settings", Icons.Rounded.RecordVoiceOver, Modifier.fillMaxWidth(), onClick = onVoice)
         Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             SecondaryButton("Offline models", Icons.Rounded.CloudDownload, Modifier.weight(1f), onClick = onModels)
             SecondaryButton("Settings", Icons.Rounded.Settings, Modifier.weight(1f), onClick = onSettings)
@@ -86,8 +88,9 @@ fun HomeScreen(ui: UiState, onPick: () -> Unit, onContinue: () -> Unit, onSettin
 }
 
 @Composable
-fun EngineRow(role: String, name: String, online: Boolean, modifier: Modifier = Modifier) {
-    Row(modifier.fillMaxWidth().padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+fun EngineRow(role: String, name: String, online: Boolean, modifier: Modifier = Modifier, onClick: (() -> Unit)? = null) {
+    val m = if (onClick != null) modifier.fillMaxWidth().clickable(onClick = onClick) else modifier.fillMaxWidth()
+    Row(m.padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
         Text(role, Modifier.width(78.dp), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
         Text(name, Modifier.weight(1f).padding(end = 8.dp), style = MaterialTheme.typography.bodyMedium)
         OnlineTag(online)

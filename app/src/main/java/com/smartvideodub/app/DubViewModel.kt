@@ -20,6 +20,7 @@ import com.smartvideodub.app.ai.Synth
 import com.smartvideodub.app.ai.SystemSynth
 import com.smartvideodub.app.ai.VOSK_MODELS
 import com.smartvideodub.app.ai.VoiceOpt
+import com.smartvideodub.app.ai.VoiceStyle
 import com.smartvideodub.app.ai.VoskAsr
 import com.smartvideodub.app.ai.VoskModelInfo
 import com.smartvideodub.app.ai.WhisperAsr
@@ -30,6 +31,7 @@ import com.smartvideodub.app.audio.AudioDecoder
 import com.smartvideodub.app.audio.DUB_RATE
 import com.smartvideodub.app.audio.MixConfig
 import com.smartvideodub.app.audio.OUT_RATE
+import com.smartvideodub.app.audio.Prosody
 import com.smartvideodub.app.audio.PlacedClip
 import com.smartvideodub.app.audio.Sync
 import com.smartvideodub.app.audio.VideoExporter
@@ -38,12 +40,19 @@ import com.smartvideodub.app.audio.trimSilence
 import com.smartvideodub.app.audio.waveform
 import com.smartvideodub.app.data.AppSettings
 import com.smartvideodub.app.data.AsrEngine
+import com.smartvideodub.app.data.Emotion
 import com.smartvideodub.app.data.Fit
+import com.smartvideodub.app.data.GEMINI_AUTO_FEMALE
+import com.smartvideodub.app.data.GEMINI_AUTO_MALE
+import com.smartvideodub.app.data.OPENAI_AUTO_FEMALE
+import com.smartvideodub.app.data.OPENAI_AUTO_MALE
 import com.smartvideodub.app.data.Segment
 import com.smartvideodub.app.data.SettingsStore
 import com.smartvideodub.app.data.Storage
 import com.smartvideodub.app.data.TranslateEngine
 import com.smartvideodub.app.data.VoiceEngine
+import com.smartvideodub.app.data.VoicePick
+import com.smartvideodub.app.data.sampleText
 import com.smartvideodub.app.data.langName
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -64,7 +73,7 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 
-enum class Screen { HOME, EDITOR, RESULT, SETTINGS, MODELS }
+enum class Screen { HOME, EDITOR, RESULT, SETTINGS, MODELS, VOICE }
 
 data class UiState(
     val screen: Screen = Screen.HOME,
@@ -82,6 +91,7 @@ data class UiState(
     val notice: String? = null,
     val resultPath: String? = null,
     val savedTo: String? = null,
+    val speakerInfo: String? = null,
     val voices: List<VoiceOpt> = emptyList(),
     val voskInstalled: Set<String> = emptySet(),
     val voskProgress: Map<String, Float> = emptyMap(),
@@ -99,6 +109,8 @@ class DubViewModel(app: Application) : AndroidViewModel(app) {
     private val raw = HashMap<Int, ShortArray>()
     private val fitted = HashMap<Int, ShortArray>()
     private var origPcm: File? = null
+    private var asrPcm: File? = null
+    private var speakerFemale: Boolean? = null
     private var nextId = 1
     private var job: Job? = null
     private var synth: Synth? = null
@@ -110,9 +122,9 @@ class DubViewModel(app: Application) : AndroidViewModel(app) {
     // ───────────────────────── navigation & settings ─────────────────────────
 
     fun go(screen: Screen) {
-        if (screen == Screen.SETTINGS || screen == Screen.MODELS) {
+        if (screen == Screen.SETTINGS || screen == Screen.MODELS || screen == Screen.VOICE) {
             val cur = _ui.value.screen
-            if (cur != Screen.SETTINGS && cur != Screen.MODELS) returnTo = cur
+            if (cur != Screen.SETTINGS && cur != Screen.MODELS && cur != Screen.VOICE) returnTo = cur
         }
         _ui.update { it.copy(screen = screen, error = null) }
         if (screen == Screen.MODELS) refreshModels()
@@ -124,7 +136,7 @@ class DubViewModel(app: Application) : AndroidViewModel(app) {
             Screen.HOME -> {}
             Screen.EDITOR -> { if (s.busy) cancel(); stopPreview(); go(Screen.HOME) }
             Screen.RESULT -> go(Screen.EDITOR)
-            Screen.SETTINGS, Screen.MODELS -> go(returnTo)
+            Screen.SETTINGS, Screen.MODELS, Screen.VOICE -> go(returnTo)
         }
     }
 
@@ -155,7 +167,7 @@ class DubViewModel(app: Application) : AndroidViewModel(app) {
                 it.copy(
                     videoUri = uri, videoName = name, durationMs = dur, segments = emptyList(),
                     waveform = FloatArray(0), selectedId = null, resultPath = null, savedTo = null,
-                    notice = null, error = null
+                    notice = null, error = null, speakerInfo = null
                 )
             }
             go(Screen.EDITOR)
@@ -169,6 +181,8 @@ class DubViewModel(app: Application) : AndroidViewModel(app) {
         raw.clear(); fitted.clear()
         nextId = 1
         origPcm = null
+        asrPcm = null
+        speakerFemale = null
     }
 
     private fun queryName(uri: Uri): String = runCatching {
@@ -256,6 +270,7 @@ class DubViewModel(app: Application) : AndroidViewModel(app) {
         origPcm = orig
         val asr = File(work, "asr16.pcm")
         withContext(Dispatchers.IO) { convertPcmFile(orig, OUT_RATE, 2, asr, ASR_RATE, 1) }
+        asrPcm = asr
         val wave = withContext(Dispatchers.IO) { waveform(asr, ASR_RATE, 20) }
         _ui.update { it.copy(waveform = wave) }
 
@@ -286,9 +301,11 @@ class DubViewModel(app: Application) : AndroidViewModel(app) {
             }
 
         raw.clear(); fitted.clear(); nextId = 1
-        val segs = fixed.mapIndexed { i, r -> Segment(nextId++, r.startMs, r.endMs, r.text, texts.getOrElse(i) { r.text }.trim()) }
+        val plain = fixed.mapIndexed { i, r -> Segment(nextId++, r.startMs, r.endMs, r.text, texts.getOrElse(i) { r.text }.trim()) }
+        stage("Listening to the speaker's voice", 0.5f)
+        val segs = analyzeVoice(plain)
         _ui.update { it.copy(segments = segs, selectedId = null) }
-        voiceSegments(segs.map { it.id }, 0.5f, 0.5f)
+        voiceSegments(segs.map { it.id }, 0.52f, 0.48f)
         _ui.update { it.copy(notice = "Dub ready: ${segs.size} lines placed on the original timestamps.") }
     }
 
@@ -320,7 +337,7 @@ class DubViewModel(app: Application) : AndroidViewModel(app) {
                 setSeg(seg.copy(fit = Fit.EMPTY, dubMs = 0, speed = 1f, dirty = false))
                 return@forEachIndexed
             }
-            val pcm = sy.synth(seg.dubText, s.tgtLang)
+            val pcm = sy.synth(seg.dubText, s.tgtLang, VoiceStyle(seg.emotion, pickVoice(s)))
             raw[id] = trimSilence(pcm, DUB_RATE)
             refit(id)
         }
@@ -400,7 +417,15 @@ class DubViewModel(app: Application) : AndroidViewModel(app) {
     fun regenerate(id: Int) = runJob { voiceSegments(listOf(id), 0f, 1f) }
 
     fun previewDub(id: Int) {
+        val sg = _ui.value.segments.firstOrNull { it.id == id }
         val c = fitted[id] ?: return
+        playClip(applyGain(c, (sg?.gain ?: 1f) * (sg?.emotion?.loud ?: 1f)))
+    }
+
+    private fun applyGain(c: ShortArray, g: Float): ShortArray =
+        if (g == 1f) c else ShortArray(c.size) { (c[it] * g).toInt().coerceIn(-32768, 32767).toShort() }
+
+    private fun playClip(c: ShortArray) {
         if (c.isEmpty()) return
         stopPreview()
         val t = AudioTrack.Builder()
@@ -441,6 +466,70 @@ class DubViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
+    // ───────────────────────── voice studio ─────────────────────────
+
+    /** Reads the real speaker (pitch, loudness, pace) and fills in each line's emotion, loudness match and the speaker's gender. */
+    private suspend fun analyzeVoice(segs: List<Segment>): List<Segment> {
+        val s = _ui.value.settings
+        val fixed = if (s.emotion == Emotion.AUTO) null else s.emotion
+        val needs = s.emotion == Emotion.AUTO || s.matchLoudness || s.voicePick == VoicePick.AUTO
+        val file = asrPcm
+        val r = if (needs && file != null && file.exists()) {
+            withContext(Dispatchers.Default) {
+                Prosody.analyze(file, segs.map { Prosody.Line(it.startMs, it.endMs, it.srcText) }, s.matchLoudness)
+            }
+        } else null
+        val fem = r?.female
+        speakerFemale = fem
+        val info = if (r == null || fem == null) null
+        else (if (fem) "The speaker sounds female" else "The speaker sounds male") + " (about ${r.medianF0.toInt()} Hz)"
+        _ui.update { it.copy(speakerInfo = info) }
+        return segs.mapIndexed { i, sg ->
+            sg.copy(
+                emotion = fixed ?: r?.emotions?.getOrNull(i) ?: Emotion.NEUTRAL,
+                gain = if (s.matchLoudness) r?.gains?.getOrNull(i) ?: 1f else 1f
+            )
+        }
+    }
+
+    /** Which online voice speaks: by the speaker's gender (Auto), a fixed gender, or the voice the user picked. */
+    private fun pickVoice(s: AppSettings): String? {
+        if (s.voice == VoiceEngine.SYSTEM) return null
+        val gem = s.voice == VoiceEngine.GEMINI
+        val male = if (gem) GEMINI_AUTO_MALE else OPENAI_AUTO_MALE
+        val female = if (gem) GEMINI_AUTO_FEMALE else OPENAI_AUTO_FEMALE
+        return when (s.voicePick) {
+            VoicePick.CUSTOM -> null
+            VoicePick.MALE -> male
+            VoicePick.FEMALE -> female
+            VoicePick.AUTO -> when (speakerFemale) { true -> female; false -> male; null -> null }
+        }
+    }
+
+    fun setSegEmotion(id: Int, e: Emotion) = _ui.update { st ->
+        st.copy(segments = st.segments.map { if (it.id == id) it.copy(emotion = e, dirty = true) else it })
+    }
+
+    /** Applies the current Voice settings (engine, voice, emotion) to every line of the existing dub. */
+    fun reapplyVoice() = runJob {
+        stage("Listening to the speaker's voice", 0.05f)
+        val segs = analyzeVoice(_ui.value.segments).map { it.copy(dirty = true) }
+        _ui.update { it.copy(segments = segs) }
+        voiceSegments(segs.map { it.id }, 0.1f, 0.9f)
+        _ui.update { it.copy(notice = "Voice settings applied to ${segs.size} lines.") }
+    }
+
+    /** Plays a short sentence with the chosen voice and emotion. */
+    fun testVoice(emotion: Emotion) = runJob {
+        val s = _ui.value.settings
+        val sy = synth ?: makeSynth(ctx, s).also { synth = it }
+        stage("Creating a sample", 0.3f)
+        val pcm = sy.synth(sampleText(s.tgtLang), s.tgtLang, VoiceStyle(emotion, pickVoice(s)))
+        val clip = trimSilence(pcm, DUB_RATE)
+        if (clip.isEmpty()) throw IllegalStateException("The voice returned no sound.")
+        playClip(applyGain(clip, emotion.loud))
+    }
+
     // ───────────────────────── export ─────────────────────────
 
     fun export() = runJob { doExport() }
@@ -451,7 +540,7 @@ class DubViewModel(app: Application) : AndroidViewModel(app) {
         if (dirty.isNotEmpty()) voiceSegments(dirty, 0f, 0.3f)
         val st = _ui.value
         val clips = st.segments.mapNotNull { sg ->
-            fitted[sg.id]?.takeIf { it.isNotEmpty() }?.let { PlacedClip(sg.startMs, it, sg.gain) }
+            fitted[sg.id]?.takeIf { it.isNotEmpty() }?.let { PlacedClip(sg.startMs, it, sg.gain * sg.emotion.loud) }
         }
         if (clips.isEmpty()) throw IllegalStateException("There is no dubbed speech yet. Run AI dubbing first.")
         val dir = File(ctx.cacheDir, "export").apply { mkdirs() }

@@ -20,17 +20,11 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.DisposableEffect
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.content.FileProvider
-import androidx.media3.common.MediaItem
-import androidx.media3.exoplayer.ExoPlayer
-import androidx.media3.ui.PlayerView
 import com.smartvideodub.app.DubViewModel
 import com.smartvideodub.app.UiState
 import java.io.File
@@ -39,19 +33,11 @@ import java.io.File
 fun ResultScreen(ui: UiState, vm: DubViewModel) {
     val ctx = LocalContext.current
     val path = ui.resultPath ?: return
-    val exo = remember { ExoPlayer.Builder(ctx).build() }
-    DisposableEffect(exo) { onDispose { exo.release() } }
-    LaunchedEffect(path) {
-        exo.setMediaItem(MediaItem.fromUri(Uri.fromFile(File(path))))
-        exo.prepare()
-        exo.playWhenReady = true
-    }
+    val uri = remember(path) { Uri.fromFile(File(path)) }
+    val player = rememberInPagePlayer(uri, ui.videoName.ifBlank { "Dubbed video" }, autoPlay = true, onSave = { vm.saveResult() })
     Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding()) {
         ScreenHeader("Dubbed video", onBack = { vm.back() })
-        AndroidView(
-            factory = { c -> PlayerView(c).apply { player = exo; setBackgroundColor(android.graphics.Color.BLACK) } },
-            modifier = Modifier.fillMaxWidth().height(300.dp)
-        )
+        PlayerSlot(player, Modifier.fillMaxWidth().height(300.dp))
         Column(
             Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)

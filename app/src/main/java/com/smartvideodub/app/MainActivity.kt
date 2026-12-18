@@ -21,12 +21,14 @@ import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalView
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.smartvideodub.app.player.PlayerRegistry
 import com.smartvideodub.app.ui.EditorScreen
 import com.smartvideodub.app.ui.HomeScreen
 import com.smartvideodub.app.ui.ModelsScreen
 import com.smartvideodub.app.ui.ResultScreen
 import com.smartvideodub.app.ui.SettingsScreen
 import com.smartvideodub.app.ui.SmartDubTheme
+import com.smartvideodub.app.ui.VoiceScreen
 
 class MainActivity : ComponentActivity() {
     private val vm: DubViewModel by viewModels()
@@ -52,7 +54,9 @@ fun AppRoot(vm: DubViewModel) {
         view.keepScreenOn = ui.busy
         onDispose { view.keepScreenOn = false }
     }
-    BackHandler(enabled = ui.screen != Screen.HOME) { vm.back() }
+    BackHandler(enabled = ui.screen != Screen.HOME) {
+        if (PlayerRegistry.current?.handleBack() != true) vm.back()
+    }
 
     Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
         Crossfade(ui.screen, label = "screen") { screen ->
@@ -62,12 +66,14 @@ fun AppRoot(vm: DubViewModel) {
                     onPick = { picker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.VideoOnly)) },
                     onContinue = { vm.go(Screen.EDITOR) },
                     onSettings = { vm.go(Screen.SETTINGS) },
-                    onModels = { vm.go(Screen.MODELS) }
+                    onModels = { vm.go(Screen.MODELS) },
+                    onVoice = { vm.go(Screen.VOICE) }
                 )
                 Screen.EDITOR -> EditorScreen(ui, vm)
                 Screen.RESULT -> ResultScreen(ui, vm)
                 Screen.SETTINGS -> SettingsScreen(ui, vm)
                 Screen.MODELS -> ModelsScreen(ui, vm)
+                Screen.VOICE -> VoiceScreen(ui, vm)
             }
         }
     }

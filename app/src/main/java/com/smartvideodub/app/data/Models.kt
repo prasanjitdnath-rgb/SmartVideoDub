@@ -48,7 +48,8 @@ data class Segment(
     val fit: Fit = Fit.EMPTY,
     val dubMs: Long = 0,
     val gain: Float = 1f,
-    val dirty: Boolean = true
+    val dirty: Boolean = true,
+    val emotion: Emotion = Emotion.NEUTRAL
 )
 
 data class AppSettings(
@@ -70,6 +71,10 @@ data class AppSettings(
     val geminiVoice: String = "Kore",
     // System voice
     val sysVoiceName: String = "",
+    // Voice studio: who speaks and how it feels
+    val voicePick: VoicePick = VoicePick.AUTO,
+    val emotion: Emotion = Emotion.AUTO,
+    val matchLoudness: Boolean = true,
     // Mix
     val originalVolume: Float = 0.5f,
     val dubVolume: Float = 1.0f,
@@ -98,6 +103,9 @@ class SettingsStore(ctx: Context) {
             geminiTtsModel = sp.getString("geminiTtsModel", d.geminiTtsModel) ?: d.geminiTtsModel,
             geminiVoice = sp.getString("geminiVoice", d.geminiVoice) ?: d.geminiVoice,
             sysVoiceName = sp.getString("sysVoiceName", d.sysVoiceName) ?: d.sysVoiceName,
+            voicePick = enumOf(sp.getString("voicePick", null), d.voicePick),
+            emotion = enumOf(sp.getString("emotion", null), d.emotion),
+            matchLoudness = sp.getBoolean("matchLoudness", d.matchLoudness),
             originalVolume = sp.getFloat("originalVolume", d.originalVolume),
             dubVolume = sp.getFloat("dubVolume", d.dubVolume),
             ducking = sp.getBoolean("ducking", d.ducking),
@@ -114,6 +122,8 @@ class SettingsStore(ctx: Context) {
             .putString("openAiTtsModel", s.openAiTtsModel).putString("openAiTtsVoice", s.openAiTtsVoice)
             .putString("geminiKey", s.geminiKey).putString("geminiTtsModel", s.geminiTtsModel)
             .putString("geminiVoice", s.geminiVoice).putString("sysVoiceName", s.sysVoiceName)
+            .putString("voicePick", s.voicePick.name).putString("emotion", s.emotion.name)
+            .putBoolean("matchLoudness", s.matchLoudness)
             .putFloat("originalVolume", s.originalVolume).putFloat("dubVolume", s.dubVolume)
             .putBoolean("ducking", s.ducking).putBoolean("exactFill", s.exactFill)
             .apply()

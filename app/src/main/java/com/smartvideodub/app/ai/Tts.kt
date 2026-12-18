@@ -9,6 +9,7 @@ import com.smartvideodub.app.audio.DUB_RATE
 import com.smartvideodub.app.audio.Wav
 import com.smartvideodub.app.audio.resampleOnce
 import com.smartvideodub.app.data.AppSettings
+import com.smartvideodub.app.data.Emotion
 import com.smartvideodub.app.data.VoiceEngine
 import com.smartvideodub.app.data.langName
 import kotlinx.coroutines.CompletableDeferred
@@ -31,9 +32,12 @@ import kotlin.coroutines.resumeWithException
 
 data class VoiceOpt(val name: String, val label: String)
 
+/** How one line should sound: its emotion and, for online engines, which voice speaks it (null = the chosen voice). */
+data class VoiceStyle(val emotion: Emotion = Emotion.NEUTRAL, val voice: String? = null)
+
 /** Text → mono 16-bit speech at [DUB_RATE]. */
 interface Synth {
-    suspend fun synth(text: String, lang: String): ShortArray
+    suspend fun synth(text: String, lang: String, style: VoiceStyle = VoiceStyle()): ShortArray
     fun close() {}
 }
 
@@ -74,7 +78,7 @@ class SystemSynth(private val ctx: Context, private val voiceName: String = "") 
             .map { VoiceOpt(it.name, it.name + if (it.isNetworkConnectionRequired) " (needs internet)" else "") }
     }
 
-    override suspend fun synth(text: String, lang: String): ShortArray {
+    override suspend fun synth(text: String, lang: String, style: VoiceStyle): ShortArray {
         val t = ready()
         if (lang != curLang) {
             val r = t.setLanguage(Locale.forLanguageTag(lang))
@@ -90,6 +94,9 @@ class SystemSynth(private val ctx: Context, private val voiceName: String = "") 
                     ?.let { t.setVoice(it) }
             }
         }
+        // offline voices cannot act: emotion becomes pitch and pace
+        t.setPitch(style.emotion.pitch)
+        t.setSpeechRate(style.emotion.rate)
         val f = File.createTempFile("tts", ".wav", ctx.cacheDir)
         try {
             val id = UUID.randomUUID().toString()
@@ -120,17 +127,18 @@ class SystemSynth(private val ctx: Context, private val voiceName: String = "") 
 
 /** Online: Gemini TTS through the Gemini Developer API (free tier, key from Google AI Studio). */
 class GeminiSynth(private val s: AppSettings) : Synth {
-    override suspend fun synth(text: String, lang: String): ShortArray {
-        require(s.geminiKey.isNotBlank()) { "Add your Gemini API key in Settings → Online AI." }
+    override suspend fun synth(text: String, lang: String, style: VoiceStyle): ShortArray {
+        require(s.geminiKey.isNotBlank()) { "Add your Gemini API key in Voice settings." }
+        val spoken = if (style.emotion.geminiStyle.isBlank()) text else "Say ${style.emotion.geminiStyle}: $text"
         val body = JSONObject()
-            .put("contents", JSONArray().put(JSONObject().put("parts", JSONArray().put(JSONObject().put("text", text)))))
+            .put("contents", JSONArray().put(JSONObject().put("parts", JSONArray().put(JSONObject().put("text", spoken)))))
             .put(
                 "generationConfig", JSONObject()
                     .put("responseModalities", JSONArray().put("AUDIO"))
                     .put(
                         "speechConfig", JSONObject().put(
                             "voiceConfig", JSONObject().put(
-                                "prebuiltVoiceConfig", JSONObject().put("voiceName", s.geminiVoice)
+                                "prebuiltVoiceConfig", JSONObject().put("voiceName", style.voice ?: s.geminiVoice)
                             )
                         )
                     )
@@ -158,10 +166,11 @@ class GeminiSynth(private val s: AppSettings) : Synth {
 
 /** Online: any OpenAI-compatible /audio/speech endpoint. */
 class OpenAiSynth(private val s: AppSettings) : Synth {
-    override suspend fun synth(text: String, lang: String): ShortArray {
+    override suspend fun synth(text: String, lang: String, style: VoiceStyle): ShortArray {
         require(s.apiKey.isNotBlank()) { "Add your API key in Settings → Online AI." }
         val body = JSONObject().put("model", s.openAiTtsModel).put("input", text)
-            .put("voice", s.openAiTtsVoice).put("response_format", "wav")
+            .put("voice", style.voice ?: s.openAiTtsVoice).put("response_format", "wav")
+        if (style.emotion.openAi.isNotBlank() && s.openAiTtsModel.startsWith("gpt-4o")) body.put("instructions", style.emotion.openAi)
         val req = Request.Builder()
             .url(s.apiBaseUrl.trimEnd('/') + "/audio/speech")
             .header("Authorization", "Bearer ${s.apiKey}")
